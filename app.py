@@ -30,7 +30,9 @@ def preprocess_image(image: Image.Image) -> np.ndarray:
     return arr
 
 
-def predict_xray(model, image: Image.Image) -> tuple[str, float, float]:
+def predict_xray(
+    model, image: Image.Image, threshold: float = 0.65
+) -> tuple[str, float, float]:
     input_tensor = preprocess_image(image)
     preds = model.predict(input_tensor, verbose=0)
 
@@ -40,7 +42,7 @@ def predict_xray(model, image: Image.Image) -> tuple[str, float, float]:
     else:
         prob_pneumonia = float(preds[0][1])
 
-    if prob_pneumonia >= 0.5:
+    if prob_pneumonia >= threshold:
         return CLASS_NAMES[1], prob_pneumonia, prob_pneumonia
     else:
         return CLASS_NAMES[0], 1.0 - prob_pneumonia, prob_pneumonia
@@ -54,6 +56,14 @@ st.caption(
 with st.sidebar:
     st.header("Settings")
     ollama_model = st.text_input("Ollama Model", value="gemma3:4b")
+    threshold = st.slider(
+        "Pneumonia Classification Threshold",
+        min_value=0.30,
+        max_value=0.90,
+        value=0.65,
+        step=0.05,
+        help="Increase this value to reduce False Positives on NORMAL X-rays.",
+    )
     st.markdown("---")
     st.info(
         "**Disclaimer:** This application is for educational and research purposes only. "
@@ -86,20 +96,29 @@ if uploaded_file is not None:
     with col2:
         st.subheader("AI Prediction & Triage")
         with st.spinner("Analyzing X-ray..."):
-            label, confidence, prob_pneumonia = predict_xray(model, image)
+            label, confidence, prob_pneumonia = predict_xray(
+                model, image, threshold=threshold
+            )
             triage_level, triage_note = get_triage_level(label, confidence)
 
         st.metric("Predicted Class", label)
         st.metric("Confidence", f"{confidence * 100:.2f}%")
         st.metric("Triage Priority", triage_level)
-        st.progress(min(max(prob_pneumonia, 0.0), 1.0), text=f"Pneumonia Probability: {prob_pneumonia * 100:.2f}%")
+        st.progress(
+            min(max(prob_pneumonia, 0.0), 1.0),
+            text=f"Pneumonia Probability: {prob_pneumonia * 100:.2f}% (Threshold: {threshold:.2f})",
+        )
         st.write(f"**Note:** {triage_note}")
 
         if st.button("Generate Educational Triage Report", type="primary"):
             with st.spinner(f"Generating report with Ollama ({ollama_model})..."):
-                report_md = generate_triage_report(label, confidence, model_name=ollama_model)
+                report_md = generate_triage_report(
+                    label, confidence, model_name=ollama_model
+                )
             st.markdown("---")
             st.subheader("Generated Triage Report")
             st.markdown(report_md)
 else:
-    st.info("Upload a chest X-ray image above to run classification and generate a triage report.")
+    st.info(
+        "Upload a chest X-ray image above to run classification and generate a triage report."
+    )   
